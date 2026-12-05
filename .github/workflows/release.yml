@@ -6,6 +6,9 @@
 #
 # Needs one repository secret: SPARKLE_PRIVATE_KEY, the EdDSA key that signs each update.
 # Create it once with scripts/upload-signing-key.sh.
+#
+# Caveat: this build is ad-hoc signed, not signed with the "JRG Code Signing" certificate
+# that scripts/release.sh uses, so users would have to re-grant Accessibility after it.
 
 name: Release
 

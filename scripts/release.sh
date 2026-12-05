@@ -18,6 +18,14 @@ BUILD_DIR="$HOME/Developer/JRG-build"
 BIN="$BUILD_DIR/SourcePackages/artifacts/sparkle/Sparkle/bin"
 OUT="$BUILD_DIR/release-$VERSION"
 
+# Releases are signed with the self-signed "JRG Code Signing" certificate in your login
+# Keychain. A stable signature lets macOS keep JRG's Accessibility permission across
+# updates (ad-hoc signatures change every build, so the permission would reset).
+IDENTITY="JRG Code Signing"
+if ! security find-identity -p codesigning | grep -q "\"$IDENTITY\""; then
+  echo "The \"$IDENTITY\" certificate isn't in your Keychain."; exit 1
+fi
+
 if [ -n "$(git status --porcelain)" ]; then
   echo "Commit or stash your changes first."; exit 1
 fi
@@ -38,8 +46,10 @@ BUILD="$(git rev-list --count HEAD)"
 echo "Building JRG $VERSION ($BUILD)…"
 DEVELOPER_DIR="$DEV" xcodebuild -project XRG.xcodeproj -scheme XRG -configuration Release \
   -derivedDataPath "$BUILD_DIR" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+  CODE_SIGN_IDENTITY="$IDENTITY" CODE_SIGN_STYLE=Manual \
   build -quiet
 APP="$BUILD_DIR/Build/Products/Release/JRG.app"
+codesign --verify --deep --strict "$APP"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/JRG.zip"

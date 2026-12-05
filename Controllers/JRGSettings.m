@@ -15,6 +15,8 @@ static NSString * const kKeepOnTop      = @"JRGDockKeepOnTop";
 static NSString * const kOffsetX        = @"JRGDockOffsetX";
 static NSString * const kHistoryMinutes = @"JRGHistoryMinutes";
 static NSString * const kStripSize      = @"JRGStripSize";
+static NSString * const kLayoutMode    = @"JRGStripLayout";
+static NSString * const kAskedAX       = @"JRGAskedAccessibility";
 static NSString * const kMetrics        = @"JRGEnabledMetrics";  // array of BOOLs, one per JRGMetric
 static NSString * const kDecimalUnits   = @"JRGDecimalUnits";
 static NSString * const kNetworkBits    = @"JRGNetworkBits";
@@ -97,6 +99,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *JRGPresets(void) {
         kOffsetX: @12,
         kHistoryMinutes: @5,
         kStripSize: @(JRGStripSizeAuto),
+        kLayoutMode: @(JRGStripLayoutAuto),
         kMetrics: @[@YES, @YES, @YES, @YES, @YES, @NO],
         kDecimalUnits: @YES,
         kNetworkBits: @NO,
@@ -131,6 +134,12 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *JRGPresets(void) {
 
 - (JRGStripSize)stripSize { return (JRGStripSize)MIN(MAX(0, [self.d integerForKey:kStripSize]), 2); }
 - (void)setStripSize:(JRGStripSize)v { [self.d setInteger:v forKey:kStripSize]; [self changed]; }
+
+- (JRGStripLayoutMode)layoutMode { return (JRGStripLayoutMode)MIN(MAX(0, [self.d integerForKey:kLayoutMode]), 2); }
+- (void)setLayoutMode:(JRGStripLayoutMode)v { [self.d setInteger:v forKey:kLayoutMode]; [self changed]; }
+
+- (BOOL)askedForAccessibility { return [self.d boolForKey:kAskedAX]; }
+- (void)setAskedForAccessibility:(BOOL)v { [self.d setBool:v forKey:kAskedAX]; }
 
 - (BOOL)isMetricEnabled:(JRGMetric)m {
     NSArray *a = [self.d arrayForKey:kMetrics];

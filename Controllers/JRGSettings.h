@@ -33,6 +33,13 @@ typedef NS_ENUM(NSInteger, JRGColorSlot) {
     JRGColorSlotCount
 };
 
+/// How much detail the strip shows. Auto fit picks the richest layout that fits beside the Dock.
+typedef NS_ENUM(NSInteger, JRGStripLayoutMode) {
+    JRGStripLayoutAuto = 0,
+    JRGStripLayoutFull,
+    JRGStripLayoutMini
+};
+
 typedef NS_ENUM(NSInteger, JRGStripSize) {
     JRGStripSizeAuto = 0,
     JRGStripSizeCompact,
@@ -55,6 +62,8 @@ NSString *JRGColorSlotName(JRGColorSlot slot);
 @property (nonatomic) CGFloat offsetX;            // strip's x offset from the Dock screen's left edge
 @property (nonatomic) NSInteger historyMinutes;   // 1, 5, 15, or 30
 @property (nonatomic) JRGStripSize stripSize;
+@property (nonatomic) JRGStripLayoutMode layoutMode;
+@property (nonatomic) BOOL askedForAccessibility;   // the one-time Accessibility prompt was shown
 - (BOOL)isMetricEnabled:(JRGMetric)m;
 - (void)setMetric:(JRGMetric)m enabled:(BOOL)enabled;
 - (NSArray<NSNumber *> *)enabledMetrics;          // in display order

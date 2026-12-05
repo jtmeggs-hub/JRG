@@ -15,6 +15,7 @@
 #import "XRGNetMiner.h"
 #import "XRGTemperatureMiner.h"
 #import "XRGDataSet.h"
+#import <ApplicationServices/ApplicationServices.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/storage/IOBlockStorageDriver.h>
 
@@ -140,6 +141,8 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
 
 @interface JRGStripLayout : NSObject
 @property CGFloat height, padding, gap, sectionGap, chartWidth, chartHeight;
+@property BOOL mini;                            // compact tiles instead of number + chart side by side
+@property CGFloat tilePadX, tilePadY;           // mini only: insets inside each tile
 @property NSFont *labelFont, *bigFont, *unitFont, *dualFont;
 @property NSArray<NSNumber *> *metrics;         // metric shown in each section, left to right
 @property NSArray<NSValue *> *sectionRects;     // one per section, in view coordinates
@@ -147,22 +150,47 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
 @property CGFloat totalWidth;
 @end
 
+/// Shorter labels for the compact tiles.
+static NSString *JRGMetricShortName(JRGMetric m) {
+    switch (m) {
+        case JRGMetricMemory:  return @"MEM";
+        case JRGMetricNetwork: return @"NET";
+        default:               return JRGMetricName(m);
+    }
+}
+
 @implementation JRGStripLayout
 
 + (instancetype)layoutForHeight:(CGFloat)h {
+    return [self layoutForHeight:h mini:NO metrics:[[JRGSettings shared] enabledMetrics]];
+}
+
++ (instancetype)layoutForHeight:(CGFloat)h mini:(BOOL)mini metrics:(NSArray<NSNumber *> *)metrics {
     JRGSettings *settings = [JRGSettings shared];
     JRGStripLayout *L = [[JRGStripLayout alloc] init];
     L.height = h;
-    L.padding = round(h * 0.26);
-    L.gap = round(h * 0.13);
-    L.sectionGap = round(h * 0.36);
-    L.chartWidth = round(h * 0.95);
-    L.chartHeight = round(h * 0.46);
-    L.labelFont = [NSFont systemFontOfSize:MAX(9, round(h * 0.155)) weight:NSFontWeightSemibold];
-    L.bigFont = [NSFont monospacedDigitSystemFontOfSize:round(h * 0.36) weight:NSFontWeightMedium];
-    L.unitFont = [NSFont systemFontOfSize:round(h * 0.2) weight:NSFontWeightRegular];
-    L.dualFont = [NSFont monospacedDigitSystemFontOfSize:round(h * 0.23) weight:NSFontWeightMedium];
-    L.metrics = [settings enabledMetrics];
+    L.mini = mini;
+    L.metrics = metrics;
+    if (mini) {
+        L.padding = round(h * 0.16);
+        L.sectionGap = round(h * 0.08);
+        L.tilePadX = round(h * 0.10);
+        L.tilePadY = round(h * 0.13);
+        L.labelFont = [NSFont systemFontOfSize:MAX(8, round(h * 0.14)) weight:NSFontWeightSemibold];
+        L.bigFont = [NSFont monospacedDigitSystemFontOfSize:round(h * 0.25) weight:NSFontWeightMedium];
+        L.unitFont = [NSFont systemFontOfSize:round(h * 0.16) weight:NSFontWeightRegular];
+        L.dualFont = [NSFont monospacedDigitSystemFontOfSize:MAX(8, round(h * 0.155)) weight:NSFontWeightMedium];
+    } else {
+        L.padding = round(h * 0.26);
+        L.gap = round(h * 0.13);
+        L.sectionGap = round(h * 0.36);
+        L.chartWidth = round(h * 0.95);
+        L.chartHeight = round(h * 0.46);
+        L.labelFont = [NSFont systemFontOfSize:MAX(9, round(h * 0.155)) weight:NSFontWeightSemibold];
+        L.bigFont = [NSFont monospacedDigitSystemFontOfSize:round(h * 0.36) weight:NSFontWeightMedium];
+        L.unitFont = [NSFont systemFontOfSize:round(h * 0.2) weight:NSFontWeightRegular];
+        L.dualFont = [NSFont monospacedDigitSystemFontOfSize:round(h * 0.23) weight:NSFontWeightMedium];
+    }
 
     NSDictionary *labelAttrs = @{NSFontAttributeName: L.labelFont, NSKernAttributeName: @(0.6)};
     NSDictionary *bigAttrs = @{NSFontAttributeName: L.bigFont};
@@ -174,7 +202,8 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     CGFloat x = L.padding;
     for (NSUInteger i = 0; i < L.metrics.count; i++) {
         JRGMetric m = L.metrics[i].integerValue;
-        CGFloat labelW = [JRGMetricName(m) sizeWithAttributes:labelAttrs].width;
+        NSString *name = mini ? JRGMetricShortName(m) : JRGMetricName(m);
+        CGFloat labelW = [name sizeWithAttributes:labelAttrs].width;
         CGFloat numW;
         if (JRGMetricIsDual(m)) {
             NSString *tmpl = (m == JRGMetricNetwork && settings.networkInBits) ? @"↓ 999.9Mb" : @"↓ 999.9M";
@@ -185,7 +214,7 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
             numW = [tmpl sizeWithAttributes:bigAttrs].width + [unit sizeWithAttributes:unitAttrs].width + 1;
         }
         CGFloat blockW = ceil(MAX(labelW, numW));
-        CGFloat w = blockW + L.gap + L.chartWidth;
+        CGFloat w = mini ? blockW + 2 * L.tilePadX : blockW + L.gap + L.chartWidth;
         [rects addObject:[NSValue valueWithRect:NSMakeRect(x, 0, w, h)]];
         [blocks addObject:@(blockW)];
         x += w + (i + 1 < L.metrics.count ? L.sectionGap : 0);
@@ -194,6 +223,11 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     L.blockWidths = blocks;
     L.totalWidth = ceil(x + L.padding);
     return L;
+}
+
+- (BOOL)isSameAs:(JRGStripLayout *)other {
+    return other && other.height == self.height && other.mini == self.mini &&
+           other.totalWidth == self.totalWidth && [other.metrics isEqualToArray:self.metrics];
 }
 
 @end
@@ -217,6 +251,10 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
 @property NSTimer *hoverTimer;
 @property NSInteger pendingHoverMetric;
 @property BOOL adjustingPosition;
+@property BOOL dragging;                      // a mouse drag of the strip is under way
+@property (readwrite) BOOL showingMini;
+@property NSRect cachedDockFrame;
+@property NSDate *dockFrameTime;
 @property NSHashTable<JRGStripView *> *previewViews;
 
 @property XRGCPUMiner *cpuMiner;
@@ -343,6 +381,12 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
 #pragma mark Showing
 
 - (void)showDockStrip {
+    JRGSettings *s = [JRGSettings shared];
+    if (s.layoutMode == JRGStripLayoutAuto && ![XRGDockStripController canSeeDock] && !s.askedForAccessibility) {
+        s.askedForAccessibility = YES;
+        NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
+    }
     [self startSampling];
     [self buildWindowIfNeeded];
     [self applyStyle];
@@ -360,14 +404,18 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     [self applyStyle];
     [self positionStrip];
     for (JRGStripView *v in self.previewViews) {
-        v.layout = [JRGStripLayout layoutForHeight:v.layout.height];
+        v.layout = [self previewLayoutForHeight:v.layout.height];
         v.bare = ![JRGSettings shared].glass;
         v.needsDisplay = YES;
     }
 }
 
+- (JRGStripLayout *)previewLayoutForHeight:(CGFloat)height {
+    return [JRGStripLayout layoutForHeight:height mini:self.showingMini metrics:[[JRGSettings shared] enabledMetrics]];
+}
+
 - (CGFloat)stripWidthForHeight:(CGFloat)height {
-    return [JRGStripLayout layoutForHeight:height].totalWidth;
+    return [self previewLayoutForHeight:height].totalWidth;
 }
 
 - (NSView *)makePreviewViewWithHeight:(CGFloat)height {
@@ -376,7 +424,7 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     v.controller = self;
     v.interactive = NO;
     v.bare = ![JRGSettings shared].glass;
-    v.layout = [JRGStripLayout layoutForHeight:height];
+    v.layout = [self previewLayoutForHeight:height];
     [self.previewViews addObject:v];
     return v;
 }
@@ -448,6 +496,59 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     self.stripView.needsDisplay = YES;
 }
 
+#pragma mark Finding the Dock
+
++ (BOOL)canSeeDock {
+    return AXIsProcessTrusted();
+}
+
+- (void)requestDockAccess {
+    NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+    if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts)) return;
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+}
+
+/// The Dock's visible bar in Cocoa screen coordinates, or NSZeroRect when it can't be read
+/// (no Accessibility access yet). Read through Accessibility, cached for half a second.
+- (NSRect)dockBarFrame {
+    if (self.dockFrameTime && -[self.dockFrameTime timeIntervalSinceNow] < 0.5) return self.cachedDockFrame;
+    NSRect result = NSZeroRect;
+    NSRunningApplication *dock = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].firstObject;
+    if (dock && AXIsProcessTrusted()) {
+        AXUIElementRef app = AXUIElementCreateApplication(dock.processIdentifier);
+        AXUIElementSetMessagingTimeout(app, 0.25);
+        CFArrayRef children = NULL;
+        if (AXUIElementCopyAttributeValue(app, kAXChildrenAttribute, (CFTypeRef *)&children) == kAXErrorSuccess && children) {
+            for (CFIndex i = 0; i < CFArrayGetCount(children); i++) {
+                AXUIElementRef el = CFArrayGetValueAtIndex(children, i);
+                CFTypeRef role = NULL, pos = NULL, size = NULL;
+                AXUIElementCopyAttributeValue(el, kAXRoleAttribute, &role);
+                BOOL isList = role && CFEqual(role, kAXListRole);
+                if (role) CFRelease(role);
+                if (!isList) continue;
+                CGPoint p = CGPointZero; CGSize sz = CGSizeZero;
+                if (AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pos) == kAXErrorSuccess && pos) {
+                    AXValueGetValue(pos, kAXValueTypeCGPoint, &p); CFRelease(pos);
+                }
+                if (AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &size) == kAXErrorSuccess && size) {
+                    AXValueGetValue(size, kAXValueTypeCGSize, &sz); CFRelease(size);
+                }
+                if (sz.width > 0 && sz.height > 0) {
+                    // Accessibility uses top-left coordinates from the primary display.
+                    CGFloat primaryH = NSMaxY([NSScreen screens].firstObject.frame);
+                    result = NSMakeRect(p.x, primaryH - p.y - sz.height, sz.width, sz.height);
+                }
+                break;
+            }
+            CFRelease(children);
+        }
+        CFRelease(app);
+    }
+    self.cachedDockFrame = result;
+    self.dockFrameTime = [NSDate date];
+    return result;
+}
+
 #pragma mark Positioning next to the Dock
 
 /// The screen whose bottom edge holds the Dock (its visible frame starts above the screen's bottom).
@@ -458,33 +559,89 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     return [NSScreen mainScreen];
 }
 
-- (NSRect)targetFrame {
+/// Picks the layout and frame for the strip. With Auto fit it keeps to the open space on
+/// whichever side of the Dock the strip sits, trading detail for width as needed.
+- (NSRect)targetFrameWithLayout:(JRGStripLayout **)outLayout {
+    JRGSettings *settings = [JRGSettings shared];
     NSScreen *screen = [self dockScreen];
     NSRect sf = screen.frame;
     CGFloat band = NSMinY(screen.visibleFrame) - NSMinY(sf);
-    if (band < 30) band = 76;   // Dock hidden or on the side: use a Dock-like band at the bottom.
+    BOOL dockAtBottom = band >= 30;
+    if (!dockAtBottom) band = 76;   // Dock hidden or on the side: use a Dock-like band at the bottom.
 
     CGFloat h;
-    switch ([JRGSettings shared].stripSize) {
+    switch (settings.stripSize) {
         case JRGStripSizeCompact: h = MIN(60, MAX(40, round(band - 26))); break;
         case JRGStripSizeLarge:   h = MIN(100, MAX(50, round(band - 6))); break;
         default:                  h = MIN(84, MAX(46, round(band - 14))); break;
     }
-    CGFloat w = (self.stripView.layout && self.stripView.layout.height == h) ? self.stripView.layout.totalWidth
-                                                                              : [JRGStripLayout layoutForHeight:h].totalWidth;
+    NSArray<NSNumber *> *metrics = [settings enabledMetrics];
+    CGFloat desiredX = NSMinX(sf) + settings.offsetX;
+    CGFloat margin = 10;
 
-    CGFloat offset = [JRGSettings shared].offsetX;
-    CGFloat x = NSMinX(sf) + MIN(MAX(0, offset), sf.size.width - w);
-    CGFloat y = NSMinY(sf) + round((band - h) / 2.0);
-    return NSMakeRect(x, y, w, h);
+    // The open space beside the Dock that the strip should stay inside (Auto fit only).
+    CGFloat gapMin = NSMinX(sf), gapMax = NSMaxX(sf);
+    BOOL fitting = (settings.layoutMode == JRGStripLayoutAuto) && dockAtBottom;
+    if (fitting) {
+        NSRect dock = [self dockBarFrame];
+        if (NSWidth(dock) > 0 && NSMinX(dock) >= NSMinX(sf) - 1 && NSMaxX(dock) <= NSMaxX(sf) + 1) {
+            if (desiredX + 40 < NSMidX(dock)) { gapMin = NSMinX(sf) + margin; gapMax = NSMinX(dock) - margin; }
+            else                              { gapMin = NSMaxX(dock) + margin; gapMax = NSMaxX(sf) - margin; }
+        } else {
+            // No Accessibility access yet: assume a typical Dock, centered and up to 1300 points wide.
+            CGFloat dockW = MIN(1300, round(sf.size.width * 0.6));
+            CGFloat side = round((sf.size.width - dockW) / 2) - 2 * margin;
+            if (desiredX + 40 < NSMidX(sf)) { gapMin = NSMinX(sf) + margin; gapMax = gapMin + side; }
+            else                            { gapMax = NSMaxX(sf) - margin; gapMin = gapMax - side; }
+        }
+    }
+
+    JRGStripLayout *L = nil;
+    if (settings.layoutMode == JRGStripLayoutFull)      L = [JRGStripLayout layoutForHeight:h mini:NO metrics:metrics];
+    else if (settings.layoutMode == JRGStripLayoutMini) L = [JRGStripLayout layoutForHeight:h mini:YES metrics:metrics];
+    else if (!fitting)                                  L = [JRGStripLayout layoutForHeight:h mini:NO metrics:metrics];
+    else {
+        CGFloat avail = gapMax - gapMin;
+        NSMutableArray<JRGStripLayout *> *tries = [NSMutableArray array];
+        [tries addObject:[JRGStripLayout layoutForHeight:h mini:NO metrics:metrics]];
+        for (NSNumber *scale in @[@1.0, @0.88, @0.76]) {
+            [tries addObject:[JRGStripLayout layoutForHeight:MAX(36, round(h * scale.doubleValue)) mini:YES metrics:metrics]];
+        }
+        for (JRGStripLayout *t in tries) { if (t.totalWidth <= avail) { L = t; break; } }
+        // Still too wide: keep the leftmost metrics that fit.
+        CGFloat smallest = tries.lastObject.height;
+        NSMutableArray *kept = [metrics mutableCopy];
+        while (!L) {
+            JRGStripLayout *t = [JRGStripLayout layoutForHeight:smallest mini:YES metrics:kept];
+            if (t.totalWidth <= avail || kept.count <= 1) L = t;
+            else [kept removeLastObject];
+        }
+    }
+
+    CGFloat w = L.totalWidth;
+    CGFloat x;
+    if (fitting && !self.dragging) x = MIN(MAX(gapMin, desiredX), MAX(gapMin, gapMax - w));
+    else                           x = MIN(MAX(NSMinX(sf), desiredX), NSMaxX(sf) - w);
+    CGFloat y = NSMinY(sf) + round((band - L.height) / 2.0);
+    if (outLayout) *outLayout = L;
+    return NSMakeRect(round(x), y, w, L.height);
 }
 
 - (void)positionStrip {
     if (!self.stripWindow) return;
-    NSRect target = [self targetFrame];
-    if (!self.stripView.layout || self.stripView.layout.height != target.size.height) {
-        self.stripView.layout = [JRGStripLayout layoutForHeight:target.size.height];
-        target.size.width = self.stripView.layout.totalWidth;
+    JRGStripLayout *L = nil;
+    NSRect target = [self targetFrameWithLayout:&L];
+    if (![L isSameAs:self.stripView.layout]) {
+        BOOL miniChanged = (L.mini != self.showingMini);
+        self.stripView.layout = L;
+        self.stripView.needsDisplay = YES;
+        self.showingMini = L.mini;
+        if (miniChanged) {
+            for (JRGStripView *v in self.previewViews) {
+                v.layout = [self previewLayoutForHeight:v.layout.height];
+                [v.superview layoutSubtreeIfNeeded];
+            }
+        }
     }
     if (!NSEqualRects(self.stripWindow.frame, target)) {
         self.adjustingPosition = YES;
@@ -513,7 +670,9 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     }
     NSRect sf = [self dockScreen].frame;
     [JRGSettings shared].offsetX = NSMinX(self.stripWindow.frame) - NSMinX(sf);
+    self.dragging = YES;   // let the drag cross the Dock; the strip settles into the open space after
     [self positionStrip];
+    self.dragging = NO;
 }
 
 #pragma mark Sampling
@@ -638,6 +797,7 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
 #pragma mark Drawing a metric
 
 - (void)drawMetric:(JRGMetric)m inRect:(NSRect)rect blockWidth:(CGFloat)blockW layout:(JRGStripLayout *)L bare:(BOOL)bare {
+    if (L.mini) { [self drawMiniMetric:m inRect:rect layout:L bare:bare]; return; }
     JRGSettings *settings = [JRGSettings shared];
     CGFloat h = L.height;
     NSColor *c1 = JRGMetricColor(m, NO), *c2 = JRGMetricColor(m, YES);
@@ -706,6 +866,83 @@ static void JRGDrawChart(NSArray<NSNumber *> *values, CGFloat minValue, CGFloat 
     } else {
         CGFloat lo, hi; JRGChartRange(m, &lo, &hi);
         JRGDrawChart(v1, lo, hi, chart, c1, NO, lw);
+    }
+}
+
+/// The current number and unit for a single-series metric.
+- (void)valueFor:(JRGMetric)m number:(NSString **)num unit:(NSString **)unit {
+    JRGSettings *settings = [JRGSettings shared];
+    if (m == JRGMetricMemory) { [settings formatBytes:self.memUsed number:num unit:unit]; }
+    else if (m == JRGMetricTemperature) { *num = self.tempNow > 0 ? [NSString stringWithFormat:@"%.0f", self.tempNow] : @"–"; *unit = @"°C"; }
+    else { *num = [NSString stringWithFormat:@"%.0f", (m == JRGMetricCPU) ? self.cpuNow : self.gpuNow]; *unit = @"%"; }
+}
+
+/// Compact tile: a rounded cell with the label and number on top and a sparkline along the bottom.
+- (void)drawMiniMetric:(JRGMetric)m inRect:(NSRect)rect layout:(JRGStripLayout *)L bare:(BOOL)bare {
+    JRGSettings *settings = [JRGSettings shared];
+    NSColor *c1 = JRGMetricColor(m, NO), *c2 = JRGMetricColor(m, YES);
+    NSRect tile = NSInsetRect(rect, 0, L.tilePadY);
+    CGFloat radius = round(tile.size.height * 0.22);
+    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:tile xRadius:radius yRadius:radius];
+    [(bare ? [NSColor colorWithWhite:0 alpha:0.32] : [NSColor colorWithWhite:1 alpha:0.07]) setFill];
+    [shape fill];
+
+    // Sparkline along the bottom of the tile, clipped to its rounded corners.
+    CGFloat chartH = round(tile.size.height * 0.40);
+    NSRect chart = NSMakeRect(NSMinX(tile), NSMaxY(tile) - chartH, tile.size.width, chartH);
+    [NSGraphicsContext saveGraphicsState];
+    [shape addClip];
+    NSArray *v1 = [self valuesFor:m series:0];
+    if (JRGMetricIsDual(m)) {
+        NSArray *v2 = [self valuesFor:m series:1];
+        CGFloat peak = MAX(10 * 1024, MAX(JRGPeakOf(v1), JRGPeakOf(v2)));
+        NSRect upper = NSMakeRect(chart.origin.x, chart.origin.y, chart.size.width, floor(chart.size.height / 2));
+        NSRect lower = NSMakeRect(chart.origin.x, NSMaxY(upper), chart.size.width, chart.size.height - upper.size.height);
+        JRGDrawChart(v1, 0, peak, upper, c1, NO, 1.2);
+        JRGDrawChart(v2, 0, peak, lower, c2, YES, 1.2);
+    } else {
+        CGFloat lo, hi; JRGChartRange(m, &lo, &hi);
+        JRGDrawChart(v1, lo, hi, NSInsetRect(chart, 0, 0.5), c1, NO, 1.2);
+    }
+    [NSGraphicsContext restoreGraphicsState];
+
+    // Text over the top of the tile. A soft shadow keeps it readable where it meets the chart.
+    NSShadow *shadow = [[NSShadow alloc] init];
+    shadow.shadowColor = [NSColor colorWithWhite:0 alpha:0.6];
+    shadow.shadowBlurRadius = 2;
+    shadow.shadowOffset = NSMakeSize(0, -1);
+    NSDictionary *labelAttrs = @{NSFontAttributeName: L.labelFont, NSForegroundColorAttributeName: c1, NSKernAttributeName: @(0.6), NSShadowAttributeName: shadow};
+    NSDictionary *bigAttrs   = @{NSFontAttributeName: L.bigFont, NSForegroundColorAttributeName: [NSColor whiteColor], NSShadowAttributeName: shadow};
+    NSDictionary *unitAttrs  = @{NSFontAttributeName: L.unitFont, NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.65], NSShadowAttributeName: shadow};
+    NSDictionary *dualAttrs  = @{NSFontAttributeName: L.dualFont, NSForegroundColorAttributeName: [NSColor whiteColor], NSShadowAttributeName: shadow};
+
+    CGFloat x = NSMinX(tile) + L.tilePadX;
+    CGFloat labelH = ceil(L.labelFont.ascender - L.labelFont.descender);
+    CGFloat y = NSMinY(tile) + round(tile.size.height * 0.06);
+    [JRGMetricShortName(m) drawAtPoint:NSMakePoint(x, y) withAttributes:labelAttrs];
+    y += labelH - 1;
+
+    if (JRGMetricIsDual(m)) {
+        BOOL net = (m == JRGMetricNetwork);
+        CGFloat a = net ? self.netDown : self.diskRead;
+        CGFloat b = net ? self.netUp : self.diskWrite;
+        CGFloat lineH = ceil(L.dualFont.ascender - L.dualFont.descender) - 1;
+        NSArray *rows = @[@[net ? @"↓" : @"R", @(a), c1], @[net ? @"↑" : @"W", @(b), c2]];
+        for (NSArray *row in rows) {
+            NSMutableAttributedString *str = [[NSMutableAttributedString alloc] init];
+            NSMutableDictionary *glyphAttrs = [dualAttrs mutableCopy];
+            glyphAttrs[NSForegroundColorAttributeName] = row[2];
+            [str appendAttributedString:[[NSAttributedString alloc] initWithString:[row[0] stringByAppendingString:@" "] attributes:glyphAttrs]];
+            [str appendAttributedString:[[NSAttributedString alloc] initWithString:[settings rateString:[row[1] doubleValue] network:net] attributes:dualAttrs]];
+            [str drawAtPoint:NSMakePoint(x, y)];
+            y += lineH;
+        }
+    } else {
+        NSString *num, *unit;
+        [self valueFor:m number:&num unit:&unit];
+        NSMutableAttributedString *str = [[NSMutableAttributedString alloc] initWithString:num attributes:bigAttrs];
+        [str appendAttributedString:[[NSAttributedString alloc] initWithString:unit attributes:unitAttrs]];
+        [str drawAtPoint:NSMakePoint(x, y - round(L.bigFont.pointSize * 0.12))];
     }
 }
 

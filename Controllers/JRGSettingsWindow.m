@@ -86,10 +86,11 @@ static NSColor *JRGSoftText(void)   { return [NSColor colorWithSRGBRed:0.80 gree
 @property NSView *preview;
 @property NSArray<JRGThemeSwatch *> *swatches;
 @property NSArray<NSColorWell *> *colorWells;
-@property NSSegmentedControl *styleControl, *historyControl, *sizeControl, *unitsControl, *bitsControl;
+@property NSSegmentedControl *styleControl, *historyControl, *sizeControl, *layoutControl, *unitsControl, *bitsControl;
 @property NSArray<NSButton *> *metricBoxes;
 @property NSSwitch *keepOnTopSwitch, *loginSwitch, *autoUpdateSwitch, *dockSwitch;
 @property NSTextField *loginNote;
+@property NSView *accessRow;
 @end
 
 @implementation JRGSettingsWindowController
@@ -298,6 +299,15 @@ static NSColor *JRGSoftText(void)   { return [NSColor colorWithSRGBRed:0.80 gree
 
     self.historyControl = [self segments:@[@"1 min", @"5 min", @"15 min", @"30 min"] action:@selector(historyChanged:)];
     add([self row:@"History" control:self.historyControl], 0);
+    self.layoutControl = [self segments:@[@"Auto fit", @"Full", @"Mini"] action:@selector(layoutChanged:)];
+    add([self row:@"Layout" control:self.layoutControl], 0);
+    NSButton *allow = [NSButton buttonWithTitle:@"Allow…" target:[XRGDockStripController shared] action:@selector(requestDockAccess)];
+    allow.controlSize = NSControlSizeSmall;
+    self.accessRow = [self row:@"Auto fit needs Accessibility access to see where the Dock ends." control:allow];
+    NSTextField *accessLabel = (NSTextField *)self.accessRow.subviews.firstObject;
+    accessLabel.font = [NSFont systemFontOfSize:11];
+    accessLabel.textColor = JRGMutedText();
+    add(self.accessRow, 0);
     self.sizeControl = [self segments:@[@"Auto", @"Compact", @"Large"] action:@selector(sizeChanged:)];
     add([self row:@"Size" control:self.sizeControl], 0);
     self.keepOnTopSwitch = [self switchWithAction:@selector(keepOnTopChanged:)];
@@ -398,6 +408,8 @@ static NSColor *JRGSoftText(void)   { return [NSColor colorWithSRGBRed:0.80 gree
     NSArray *minutes = @[@1, @5, @15, @30];
     self.historyControl.selectedSegment = MAX(0, (NSInteger)[minutes indexOfObject:@(s.historyMinutes)]);
     self.sizeControl.selectedSegment = s.stripSize;
+    self.layoutControl.selectedSegment = s.layoutMode;
+    self.accessRow.hidden = (s.layoutMode != JRGStripLayoutAuto) || [XRGDockStripController canSeeDock];
     self.dockSwitch.state = s.showInDock ? NSControlStateValueOn : NSControlStateValueOff;
     self.keepOnTopSwitch.state = s.keepOnTop ? NSControlStateValueOn : NSControlStateValueOff;
     self.unitsControl.selectedSegment = s.decimalUnits ? 0 : 1;
@@ -423,6 +435,13 @@ static NSColor *JRGSoftText(void)   { return [NSColor colorWithSRGBRed:0.80 gree
 - (void)styleChanged:(NSSegmentedControl *)c   { [JRGSettings shared].glass = (c.selectedSegment == 0); }
 - (void)historyChanged:(NSSegmentedControl *)c { [JRGSettings shared].historyMinutes = [@[@1, @5, @15, @30][c.selectedSegment] integerValue]; }
 - (void)sizeChanged:(NSSegmentedControl *)c    { [JRGSettings shared].stripSize = c.selectedSegment; }
+- (void)layoutChanged:(NSSegmentedControl *)c  { [JRGSettings shared].layoutMode = c.selectedSegment; }
+
+// Coming back from System Settings: pick up a newly granted Accessibility permission.
+- (void)windowDidBecomeKey:(NSNotification *)note {
+    [self refreshControls];
+    [self rebuildPreview];
+}
 - (void)dockChanged:(NSSwitch *)s {
     [JRGSettings shared].showInDock = (s.state == NSControlStateValueOn);
     // Switching to a background app deactivates JRG; keep Settings in front.
