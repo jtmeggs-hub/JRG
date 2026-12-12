@@ -51,7 +51,6 @@
 		273ECE9E15740EAF00E65D82 /* XRGTemperatureMiner.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = XRGTemperatureMiner.m; sourceTree = "<group>"; };
 		273ECEB515740EAF00E65D82 /* definitions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = definitions.h; sourceTree = "<group>"; };
 		273ECEB615740EAF00E65D82 /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
-		273ECEB715740EAF00E65D82 /* ppp_msg.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ppp_msg.h; sourceTree = "<group>"; };
 		273ECEB815740EAF00E65D82 /* XRG-Prefix.pch */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "XRG-Prefix.pch"; sourceTree = "<group>"; };
 		273ECEEA15740EAF00E65D82 /* XRGDataSet.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = XRGDataSet.h; sourceTree = "<group>"; };
 		273ECEEB15740EAF00E65D82 /* XRGDataSet.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = XRGDataSet.m; sourceTree = "<group>"; };
@@ -194,7 +193,6 @@
 			children = (
 				273ECEB515740EAF00E65D82 /* definitions.h */,
 				273ECEB615740EAF00E65D82 /* main.m */,
-				273ECEB715740EAF00E65D82 /* ppp_msg.h */,
 				273ECEB815740EAF00E65D82 /* XRG-Prefix.pch */,
 			);
 			path = "Other Sources";

@@ -31,18 +31,12 @@
 #include <sys/socket.h>
 #include <sys/sysctl.h>
 #include <net/if_mib.h>
-#include <sys/un.h>
-#include <unistd.h>
 //#include <kvm.h>
 #include <net/if.h>
 #include <net/if_dl.h>
 #include <net/if_var.h>
 #include <net/route.h>
 #include <err.h>
-#include <fcntl.h>
-#include "ppp_msg.h"
-
-int read_ApplePPP_data(io_stats *i_net, io_stats *o_net);
 
 @interface XRGNetMiner ()
 @property NSInteger numSamples;
@@ -66,15 +60,6 @@ int read_ApplePPP_data(io_stats *i_net, io_stats *o_net);
         mib[3] = 0;
         mib[4] = NET_RT_IFLIST;
         mib[5] = 0;
-        
-        // add ppp0 to the interface list
-        [self setInterfaceBandwidth:"ppp0" inBytes:0 outBytes:0];
-        for (NSInteger i = 0; i < _numInterfaces; i++) {
-            if (strcmp(_interfaceStats[i].if_name, "ppp0") == 0) {
-                pppInterfaceNum = i;
-                break;
-            }
-        }
         
         firstTimeStats = YES;
         
@@ -163,11 +148,8 @@ int read_ApplePPP_data(io_stats *i_net, io_stats *o_net);
     i_net.bytes = i_net.bytes_delta = 0;
     o_net.bytes = o_net.bytes_delta = 0;
     
-    // First get the interface bandwidth for hardware interfaces.
+    // Get the bandwidth for every interface (PPP and VPN links included).
     [self getInterfacesBandwidth];
-    
-    // Next get the interface bandwidth for ppp0
-    read_ApplePPP_data(&(_interfaceStats[pppInterfaceNum]).if_in, &(_interfaceStats[pppInterfaceNum]).if_out);
     
     // Now find out which interface we want to monitor and set the stats.
     char *s = (char *)[self.monitorNetworkInterface cStringUsingEncoding:NSUTF8StringEncoding];
@@ -349,132 +331,3 @@ int read_ApplePPP_data(io_stats *i_net, io_stats *o_net);
 }
 
 @end
-
-/*** PPPlib stuff ***/
-
-/* Stevens code */
-ssize_t readn(int fd, void *vptr, size_t n)
-{
-    size_t nleft;
-    ssize_t nread;
-    char *ptr;
-    
-    ptr = vptr;
-    nleft = n;
-    while (nleft > 0)
-    {
-        if ( (nread = read(fd, ptr, nleft)) < 0)
-            return(nread);	/* error, return < 0 */
-        else if (nread == 0)
-            break;		/* EOF */
-        
-        nleft -= nread;
-        ptr += nread;
-    }
-    return (n-nleft);	/* return >= 0 */
-}
-
-ssize_t writen(int fd, const void *vptr, size_t n)
-{
-    size_t	nleft;
-    ssize_t	nwritten;
-    const char	*ptr;
-    
-    ptr = vptr;	/* can't do pointer arithmetic on void * */
-    nleft = n;
-    while (nleft > 0)
-    {
-        if ( (nwritten = write(fd, ptr, nleft)) <= 0)
-            return(nwritten);	/* error */
-        
-        nleft -= nwritten;
-        ptr += nwritten;
-    }
-    return (n);
-}
-
-int read_ApplePPP_data(io_stats *i_net, io_stats *o_net)
-{
-    /*    int ref;
-     struct ppp_status *state;
-     PPPInit(&ref);
-     
-     PPPStatus(ref, 0, &state);
-     
-     if (state->status == PPP_RUNNING)
-     {
-     i_net->bytes += state->s.run.inBytes;
-     o_net->bytes += state->s.run.outBytes;
-     }
-     
-     PPPDispose(ref);
-     */
-    
-    int sock;
-    struct sockaddr_un sun;
-    struct ppp_msg_hdr msg;
-    struct ppp_status status;
-    int link = 0; //Assume using ppp0
-    size_t len;
-    
-    sock = socket(AF_LOCAL, SOCK_STREAM, 0);
-    if (sock == -1)
-    {
-        perror("Could not create socket");
-        return -1;
-    }
-    
-    bzero(&sun, sizeof(sun));
-    sun.sun_family = AF_LOCAL;
-    strncpy(sun.sun_path, PPP_PATH, sizeof(sun.sun_path));
-    
-    if (connect(sock, (struct sockaddr *)&sun, sizeof(sun)) < 0)
-    {
-        perror("Could not connect to pppconfd");
-        return -1;
-    }
-    
-    bzero(&msg, sizeof(msg));
-    msg.m_type = PPP_STATUS;
-    msg.m_link = link;
-    msg.m_len = 0;
-    
-    if (writen(sock, &msg, sizeof(msg)) < 0)
-    {
-        perror("Could not send query to pppdconf");
-        return -1;
-    }
-    
-    len = readn(sock, &msg, sizeof(msg));
-    if (len == -1 || len != sizeof(msg))
-    {
-        perror("Could not get response from pppconfd");
-        return -1;
-    }
-    
-    if (msg.m_len != 0) /* if the ppp port is turned off, we don't get a message */
-    {
-        
-        if (msg.m_len != sizeof(struct ppp_status))
-        {
-            fprintf(stderr, "Message length no good: %d.\n", msg.m_len);
-            return -1;
-        }
-        
-        len = readn(sock, &status, msg.m_len);
-        if (len == -1 || len != msg.m_len)
-        {
-            perror("Could not receive message in response from pppconfd");
-            return -1;
-        }
-        
-        if (status.status == PPP_RUNNING)
-        {
-            i_net->bytes += status.s.run.inBytes;
-            o_net->bytes += status.s.run.outBytes;
-        }        
-    }
-    close(sock);
-    
-    return 0;
-}

@@ -31,7 +31,6 @@
 @interface XRGNetMiner : NSObject {
     @private
     io_stats                i_net, o_net;
-    NSInteger               pppInterfaceNum;
     NSInteger               sendBytes;
     NSInteger               recvBytes;
     int                     mib[6];
