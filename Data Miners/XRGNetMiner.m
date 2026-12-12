@@ -38,6 +38,16 @@
 #include <net/route.h>
 #include <err.h>
 
+/// Tunnels (VPNs), bridges, and virtual machine links carry traffic that also passes
+/// through a physical interface such as en0, so adding them to a total counts it twice.
+static BOOL XRGIsVirtualInterface(const char *name) {
+    static const char * const prefixes[] = { "utun", "ipsec", "ppp", "tun", "tap", "gif", "stf", "bridge", "vmenet", "vmnet", "feth" };
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0) return YES;
+    }
+    return NO;
+}
+
 @interface XRGNetMiner ()
 @property NSInteger numSamples;
 @property NSDate *lastUpdate;
@@ -148,15 +158,17 @@
     i_net.bytes = i_net.bytes_delta = 0;
     o_net.bytes = o_net.bytes_delta = 0;
     
-    // Get the bandwidth for every interface (PPP and VPN links included).
+    // Get the bandwidth for every interface.
     [self getInterfacesBandwidth];
     
     // Now find out which interface we want to monitor and set the stats.
     char *s = (char *)[self.monitorNetworkInterface cStringUsingEncoding:NSUTF8StringEncoding];
+    BOOL all = (strcmp("All", s) == 0);
     for (NSInteger i = 0; i < _numInterfaces; i++) {
         if (strcmp("lo0", s) == 0) continue;
+        if (all && XRGIsVirtualInterface(_interfaceStats[i].if_name)) continue;
         
-        if (strcmp("All", s) == 0 || strcmp(s, _interfaceStats[i].if_name) == 0) {
+        if (all || strcmp(s, _interfaceStats[i].if_name) == 0) {
             i_net.bytes += _interfaceStats[i].if_in.bytes;
             i_net.bytes_delta += _interfaceStats[i].if_in.bytes_delta;
             
